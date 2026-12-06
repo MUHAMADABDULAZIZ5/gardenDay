@@ -1,0 +1,403 @@
+<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <title>Kebun Pakar 3D — Simulasi Perkebunan & Sistem Pakar</title>
+  </head>
+  <body>
+    <div id="app">
+      <canvas id="game-canvas"></canvas>
+
+      <!-- Top-Left: Warm Harvest Moon Wooden Status Plaque -->
+      <header id="hud-top-left" class="hud-top-left wood-panel">
+        <div class="hud-header-bar">
+          <div class="day-pill">
+            <span class="day-dot"></span>
+            <span id="hud-day">Hari 1</span>
+          </div>
+          <span class="weather-pill" id="hud-weather">☀️ Cerah</span>
+          <span class="money-pill" id="hud-money">💰 250 G</span>
+          <button id="btn-hide-status" class="panel-close" aria-label="Tutup panel status" title="Tutup panel status">×</button>
+        </div>
+
+        <div class="water-meter-row">
+          <span class="meter-label">💧 Gembor</span>
+          <div class="meter-track">
+            <div class="meter-fill" id="hud-water-bar" style="width: 100%"></div>
+          </div>
+          <strong class="meter-val" id="hud-water">10/10</strong>
+        </div>
+
+        <div class="hud-stats-grid">
+          <div class="mini-chip" title="Stok Pupuk/Kompos">
+            <span>🌱 Pupuk</span>
+            <strong id="hud-fertilizer">3</strong>
+          </div>
+          <div class="mini-chip" title="Fungisida">
+            <span>🧪 Fungi</span>
+            <strong id="hud-fungicide">3</strong>
+          </div>
+          <div class="mini-chip" title="Insektisida Nabati">
+            <span>🛡️ Insek</span>
+            <strong id="hud-insecticide">3</strong>
+          </div>
+          <div class="mini-chip" title="Total Hasil Panen di Tas">
+            <span>🧺 Panen</span>
+            <strong id="hud-harvest-total">0</strong>
+          </div>
+        </div>
+
+        <div class="hud-bag-row" id="hud-bag-summary">
+          Bibit: 🌶️3 · 🍅3 · 🍓3 | Panen: 🌶️0 · 🍅0 · 🍓0
+        </div>
+      </header>
+
+      <!-- Interactive Expert System Mission Board -->
+      <section class="mission-card wood-panel-slim" id="mission-board">
+        <div class="mission-header">
+          <span>📋 Misi Utama</span>
+          <span class="mission-progress-pill" id="mission-progress-pill">0/5</span>
+          <button id="btn-hide-missions" class="panel-close" aria-label="Tutup panel misi" title="Tutup panel misi">×</button>
+        </div>
+        <ul class="mission-list" id="mission-list"></ul>
+        <div id="daily-mission-section" class="daily-mission-section hidden">
+          <button id="btn-toggle-daily-missions" class="daily-mission-toggle" aria-expanded="false" aria-controls="daily-mission-list">
+            <span>☀️ Misi Harian</span>
+            <span id="daily-mission-progress" class="mission-progress-pill">0/3</span>
+          </button>
+          <ul id="daily-mission-list" class="mission-list hidden"></ul>
+        </div>
+      </section>
+
+      <!-- Top-Right: Cozy Action Buttons & Farm Alert Banner -->
+      <aside class="hud-top-right">
+        <button id="btn-toggle-actions" class="btn-wood actions-toggle" aria-expanded="true" aria-controls="top-buttons">☰ Menu</button>
+        <div class="top-buttons" id="top-buttons">
+          <button id="btn-shop" class="btn-wood">🛒 Toko</button>
+          <button id="btn-encyclopedia" class="btn-wood">📖 Buku Pakar</button>
+          <button id="btn-open-tutorial" class="btn-wood">🎓 Cara Main</button>
+          <button id="btn-settings" class="btn-wood">⚙️ Pengaturan</button>
+          <button id="btn-next-day" class="btn-sleep">🌙 Tidur (Ganti Hari)</button>
+        </div>
+
+        <div class="farm-status-chip wood-panel-slim" id="hud-farm-alert">
+          <span id="hud-farm-alert-text">⚠️ 4 Perlu Diagnosa · ★ 3 Siap Panen</span>
+          <button id="btn-hide-farm-alert" class="panel-close" aria-label="Tutup status kebun" title="Tutup status kebun">×</button>
+        </div>
+
+        <div class="controls-card wood-panel-slim" id="controls-card">
+          <span><b>WASD / Panah</b> Gerak</span> ·
+          <span><b>E / Klik</b> Aksi</span> ·
+          <span><b>1–8</b> Alat</span> ·
+          <span><b>Drag Kanan</b> Putar Kamera</span>
+          <button id="btn-hide-controls" class="panel-close" aria-label="Tutup petunjuk kontrol" title="Tutup petunjuk kontrol">×</button>
+        </div>
+      </aside>
+
+      <nav class="panel-restore-dock" aria-label="Buka kembali panel">
+        <button id="btn-show-status" class="panel-restore hidden">📊 Status</button>
+        <button id="btn-show-missions" class="panel-restore hidden">📋 Misi</button>
+        <button id="btn-show-farm-alert" class="panel-restore hidden">⚠️ Kebun</button>
+        <button id="btn-show-controls" class="panel-restore hidden">🎮 Kontrol</button>
+      </nav>
+
+      <!-- Context Prompt Pill above bottom hotbar -->
+      <div id="context-prompt" class="context-prompt hidden"></div>
+
+      <div id="rotate-hint" class="rotate-hint" aria-live="polite">
+        <span class="rotate-hint-icon">📱↻</span>
+        <strong>Putar perangkat ke posisi landscape</strong>
+        <span>Layar lebih lebar membuat kebun dan kontrol lebih nyaman dimainkan.</span>
+      </div>
+
+      <div id="mobile-controls" class="mobile-controls" aria-label="Kontrol sentuh">
+        <div id="move-joystick" class="move-joystick" role="application" aria-label="Joystick gerak">
+          <div class="joystick-ring"></div>
+          <div id="joystick-thumb" class="joystick-thumb"></div>
+        </div>
+        <button id="btn-mobile-action" class="mobile-action" aria-label="Lakukan aksi">
+          <span id="mobile-action-icon">✋</span>
+          <span id="mobile-action-label">Aksi</span>
+        </button>
+      </div>
+
+      <!-- Toast Notifications -->
+      <div id="toast-container" class="toast-container"></div>
+
+      <!-- Bottom Docked Wooden Hotbar -->
+      <footer class="hud-bottom">
+        <button id="btn-toggle-hotbar" class="hotbar-toggle" aria-expanded="true" aria-controls="hotbar">Tutup alat ×</button>
+        <div id="seed-selector" class="seed-selector wood-panel-slim hidden">
+          <span class="seed-label">Pilih Bibit:</span>
+          <button class="seed-btn active" data-crop="chili">🌶️ Cabai (<span id="seed-cnt-chili">3</span>)</button>
+          <button class="seed-btn" data-crop="tomato">🍅 Tomat (<span id="seed-cnt-tomato">3</span>)</button>
+          <button class="seed-btn" data-crop="strawberry">🍓 Stroberi (<span id="seed-cnt-strawberry">3</span>)</button>
+        </div>
+
+        <div class="hotbar wood-panel" id="hotbar">
+          <button class="slot active" data-tool="hoe" title="1: Cangkul Tanah">
+            <span class="slot-key">1</span>
+            <span class="slot-icon">⛏️</span>
+            <span class="slot-name">Cangkul</span>
+          </button>
+          <button class="slot" data-tool="seed" title="2: Tanam Bibit">
+            <span class="slot-key">2</span>
+            <span class="slot-icon">🌱</span>
+            <span class="slot-name">Bibit</span>
+            <span class="slot-badge" id="badge-seed">9</span>
+          </button>
+          <button class="slot" data-tool="water" title="3: Siram Air">
+            <span class="slot-key">3</span>
+            <span class="slot-icon">🚿</span>
+            <span class="slot-name">Siram</span>
+            <span class="slot-badge" id="badge-water">10</span>
+          </button>
+          <button class="slot" data-tool="inspect" title="4: Periksa & Diagnosa Pakar">
+            <span class="slot-key">4</span>
+            <span class="slot-icon">🔍</span>
+            <span class="slot-name">Periksa</span>
+          </button>
+          <button class="slot" data-tool="shears" title="5: Gunting Pangkas">
+            <span class="slot-key">5</span>
+            <span class="slot-icon">✂️</span>
+            <span class="slot-name">Pangkas</span>
+          </button>
+          <button class="slot" data-tool="fungicide" title="6: Sprayer Fungisida">
+            <span class="slot-key">6</span>
+            <span class="slot-icon">🧪</span>
+            <span class="slot-name">Fungisida</span>
+            <span class="slot-badge" id="badge-fungi">3</span>
+          </button>
+          <button class="slot" data-tool="insecticide" title="7: Sprayer Insektisida">
+            <span class="slot-key">7</span>
+            <span class="slot-icon">🛡️</span>
+            <span class="slot-name">Insektisida</span>
+            <span class="slot-badge" id="badge-insek">3</span>
+          </button>
+          <button class="slot" data-tool="fertilizer" title="8: Pupuk Urea/Kompos">
+            <span class="slot-key">8</span>
+            <span class="slot-icon">🧺</span>
+            <span class="slot-name">Pupuk</span>
+            <span class="slot-badge" id="badge-fert">3</span>
+          </button>
+        </div>
+      </footer>
+
+      <!-- Modal: Expert System Plant Inspection -->
+      <div id="modal-inspect" class="modal-backdrop hidden">
+        <div class="modal-card modal-wide">
+          <div class="modal-header">
+            <div>
+              <h2 id="inspect-title">🔍 Pemeriksaan Tanaman</h2>
+              <p id="inspect-subtitle" class="muted">Amati gejala visual 3D lalu jalankan diagnosa Sistem Pakar</p>
+            </div>
+            <button class="btn-close" id="btn-close-inspect">✕</button>
+          </div>
+          <div class="inspect-grid">
+            <div class="inspect-col">
+              <div class="plant-card-box">
+                <div class="plant-meta-row">
+                  <span id="inspect-crop-badge" class="pill-green">Cabai</span>
+                  <span id="inspect-stage-badge" class="pill-blue">Dewasa</span>
+                  <span id="inspect-soil-badge" class="pill-brown">Tanah Lembap</span>
+                </div>
+                <p id="inspect-visual-desc" class="visual-desc"></p>
+                <div class="field-tools-box">
+                  <h4>Alat Ukur Lapang</h4>
+                  <div class="field-tools-actions">
+                    <button id="btn-use-loupe" class="btn-tool">🔎 Kaca Pembesar (Lup)</button>
+                    <button id="btn-use-soil-tester" class="btn-tool">📟 Soil & Kelembapan Tester</button>
+                  </div>
+                  <div id="field-tool-readings" class="readings-box">
+                    Klik alat ukur di atas untuk mendeteksi hama mikroskopis & kadar hara tanah.
+                  </div>
+                </div>
+              </div>
+
+              <div class="symptom-list-box">
+                <h4>Checklist Gejala Teramati (Fakta Awal)</h4>
+                <div id="symptom-checklist" class="symptom-checklist"></div>
+              </div>
+            </div>
+
+            <div class="inspect-col">
+              <div class="qa-box" id="guided-qa-box">
+                <div class="qa-header">
+                  <h4>💬 Konsultasi Tanya-Jawab Pakar</h4>
+                  <button id="btn-reset-qa" class="btn-mini-reset" title="Ulang pertanyaan">↺ Reset</button>
+                </div>
+                <p id="qa-question-text" class="qa-question">
+                  Apakah daun muda tampak keriting ke atas?
+                </p>
+                <div class="qa-actions" id="qa-actions">
+                  <button id="btn-qa-yes" class="btn-qa-yes">✅ Ya, Benar</button>
+                  <button id="btn-qa-no" class="btn-qa-no">❌ Tidak</button>
+                </div>
+              </div>
+
+              <div class="expert-box">
+                <div class="expert-box-header">
+                  <h4>🤖 Hasil Inferensi Sistem Pakar</h4>
+                  <span class="method-tag">Forward + Backward Chaining (CF)</span>
+                </div>
+                <div id="expert-results" class="expert-results">
+                  <p class="muted">Jawab pertanyaan di atas, gunakan alat ukur, atau centang gejala untuk memulai diagnosa.</p>
+                </div>
+              </div>
+
+              <div class="treatment-box">
+                <h4>💊 Tindakan Pengobatan Langsung</h4>
+                <p class="muted small">Pilih pengobatan sesuai rekomendasi pakar (atau gunakan hotbar di kebun):</p>
+                <div class="treatment-buttons">
+                  <button class="btn-treat" data-treat="shears">✂️ Pangkas Daun Sakit</button>
+                  <button class="btn-treat" data-treat="fungicide">🧪 Semprot Fungisida</button>
+                  <button class="btn-treat" data-treat="insecticide">🛡️ Semprot Insektisida</button>
+                  <button class="btn-treat" data-treat="fertilizer">🧺 Beri Pupuk Urea/Kompos</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Modal: Farm Shop & Crop Market -->
+      <div id="modal-shop" class="modal-backdrop hidden">
+        <div class="modal-card modal-wide">
+          <div class="modal-header">
+            <div>
+              <h2>🛒 Toko Tani & Pasar Jual Hasil Panen</h2>
+              <p class="muted">Uang Anda: <strong id="shop-money">250 G</strong> · Jual panen Grade A/B/C atau beli bibit & obat.</p>
+            </div>
+            <button class="btn-close" id="btn-close-shop">✕</button>
+          </div>
+          <div class="market-tabs">
+            <button id="tab-sell" class="market-tab active">💰 Jual Hasil Panen</button>
+            <button id="tab-buy" class="market-tab">🌱 Beli Bibit & Obat</button>
+          </div>
+          <div id="sell-section">
+            <div class="sell-summary-bar">
+              <span id="sell-total-summary">Total nilai panen di tas: 0 G</span>
+              <button id="btn-sell-all" class="btn-sell-all">💰 Jual Semua Panen</button>
+            </div>
+            <div id="sell-items" class="shop-grid"></div>
+          </div>
+          <div id="buy-section" class="hidden">
+            <div id="shop-items" class="shop-grid"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Day Transition Overlay (Hari 1 -> Hari 2 -> ...) -->
+      <div id="modal-day-transition" class="day-transition-backdrop hidden">
+        <div class="day-transition-card">
+          <div class="day-sky-anim">
+            <span class="moon-sun-badge" id="day-trans-icon">🌅</span>
+            <div class="day-counter-banner" id="day-trans-title">Hari 1 ➔ Hari 2</div>
+          </div>
+          <p class="day-trans-subtitle" id="day-trans-weather">Prakiraan Cuaca: ☀️ Cerah</p>
+          <div class="day-report-box" id="day-trans-report"></div>
+          <button id="btn-start-new-day" class="btn-start-day">☀️ Mulai Hari Baru</button>
+        </div>
+      </div>
+
+      <!-- Modal: Expert System Encyclopedia -->
+      <div id="modal-encyclopedia" class="modal-backdrop hidden">
+        <div class="modal-card modal-wide">
+          <div class="modal-header">
+            <div>
+              <h2>📖 Buku Pintar Sistem Pakar Perkebunan</h2>
+              <p class="muted">Panduan lengkap cara membaca gejala, alat ukur, dan obat yang tepat untuk setiap penyakit tanaman.</p>
+            </div>
+            <button class="btn-close" id="btn-close-encyclopedia">✕</button>
+          </div>
+
+          <div class="ency-guide-banner">
+            <div class="ency-step">
+              <strong>1️⃣ Amati & Ukur</strong>
+              <span>Lihat bentuk daun di kebun 3D, lalu klik <b>🔎 Kaca Pembesar</b> & <b>📟 Soil Tester</b> saat memeriksa.</span>
+            </div>
+            <div class="ency-step">
+              <strong>2️⃣ Konsultasi Pakar</strong>
+              <span>Jawab pertanyaan <b>Ya / Tidak</b>. Nilai keyakinan (<b>CF</b>) ≥ <b>70%</b> menandakan diagnosa kuat.</span>
+            </div>
+            <div class="ency-step">
+              <strong>3️⃣ Obati & Jaga Grade A</strong>
+              <span>Pakai obat sesuai rekomendasi sebelum berganti hari agar harga jual tetap <b>Grade A (100%)</b>!</span>
+            </div>
+          </div>
+
+          <div class="ency-filters" id="ency-filters">
+            <button class="ency-filter-btn active" data-crop="all">🌿 Semua Tanaman</button>
+            <button class="ency-filter-btn" data-crop="chili">🌶️ Cabai</button>
+            <button class="ency-filter-btn" data-crop="tomato">🍅 Tomat</button>
+            <button class="ency-filter-btn" data-crop="strawberry">🍓 Stroberi</button>
+          </div>
+
+          <div id="encyclopedia-content" class="encyclopedia-grid"></div>
+        </div>
+      </div>
+
+      <div id="modal-mission-complete" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="mission-complete-title">
+        <section class="modal-card mission-complete-card">
+          <div class="completion-badge">🏆</div>
+          <h2 id="mission-complete-title">Semua Misi Utama Selesai!</h2>
+          <p id="completion-reward-summary" class="completion-reward-summary"></p>
+          <p>Gelar <strong>Ahli Kebun</strong> terbuka. Misi harian kini tersedia dan akan diperbarui setiap kali kamu tidur.</p>
+          <p class="muted small">Terus rawat kebun, kumpulkan panen, dan selesaikan misi harian untuk memperoleh Gold tambahan.</p>
+          <button id="btn-close-mission-complete" class="btn-start-day">Lanjutkan Berkebun 🌱</button>
+        </section>
+      </div>
+
+      <div id="modal-tutorial" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="tutorial-title">
+        <section class="modal-card tutorial-card">
+          <div class="modal-header">
+            <div>
+              <h2 id="tutorial-title">🌱 Selamat datang di Kebun Pakar</h2>
+              <p class="muted">Panduan singkat untuk mulai berkebun dan memakai sistem pakar.</p>
+            </div>
+            <button id="btn-close-tutorial" class="btn-close" aria-label="Tutup panduan">✕</button>
+          </div>
+          <ol class="tutorial-steps">
+            <li><strong>Pilih alat</strong><span>Gunakan hotbar untuk memilih cangkul, bibit, air, pemeriksaan, atau obat.</span></li>
+            <li><strong>Bergerak dan dekati petak</strong><span>Desktop: WASD/panah. Layar sentuh: joystick di kiri. Seret area kosong untuk memutar kamera.</span></li>
+            <li><strong>Lakukan aksi</strong><span>Tekan E, klik petak, atau tombol Aksi di kanan bawah. Petunjuk akan berubah mengikuti tanaman terdekat.</span></li>
+            <li><strong>Rawat dan diagnosa</strong><span>Tanaman sakit: pilih Periksa, amati gejala, jawab konsultasi, lalu pakai obat yang disarankan.</span></li>
+            <li><strong>Panen dan jual</strong><span>Tanaman sehat yang matang siap dipanen. Jual hasilnya di pasar untuk mendapat Gold.</span></li>
+          </ol>
+          <div class="tutorial-footer">
+            <span>Progres tersimpan otomatis di perangkat ini.</span>
+            <button id="btn-tutorial-start" class="btn-start-day">Mulai Berkebun 🌿</button>
+          </div>
+        </section>
+      </div>
+
+      <div id="modal-settings" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+        <section class="modal-card settings-card">
+          <div class="modal-header">
+            <div>
+              <h2 id="settings-title">⚙️ Pengaturan</h2>
+              <p class="muted">Sesuaikan suara dan tampilan permainan.</p>
+            </div>
+            <button id="btn-close-settings" class="btn-close" aria-label="Tutup pengaturan">✕</button>
+          </div>
+          <label class="setting-row" for="bgm-volume">
+            <span><strong>🎵 Musik latar</strong><output id="bgm-volume-value">22%</output></span>
+            <input id="bgm-volume" type="range" min="0" max="100" step="1" />
+          </label>
+          <label class="setting-row" for="sfx-volume">
+            <span><strong>🔔 Efek suara</strong><output id="sfx-volume-value">55%</output></span>
+            <input id="sfx-volume" type="range" min="0" max="100" step="1" />
+          </label>
+          <button id="btn-toggle-sound" class="btn-wood sound-toggle" type="button" aria-pressed="true">🔊 Suara: ON</button>
+          <div class="settings-actions">
+            <button id="btn-settings-tutorial" class="btn-tool">🎓 Lihat panduan bermain</button>
+            <p class="muted small">Untuk layar sentuh, gunakan mode landscape agar joystick dan hotbar lebih lega.</p>
+          </div>
+        </section>
+      </div>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
