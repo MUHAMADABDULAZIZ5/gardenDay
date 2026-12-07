@@ -1466,6 +1466,33 @@ button:active {
     transform: scale(0.94);
   }
 
+  .camera-reset {
+    position: absolute;
+    right: max(18px, env(safe-area-inset-right));
+    bottom: calc(
+      max(15px, env(safe-area-inset-bottom)) + clamp(64px, 12vh, 88px) + 10px
+    );
+    width: 44px;
+    height: 44px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border: 2px solid rgba(255, 243, 212, 0.9);
+    border-radius: 50%;
+    color: #fff9ec;
+    background: linear-gradient(155deg, #9b6536, #593719);
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+    font-size: 26px;
+    font-weight: 800;
+    line-height: 1;
+    pointer-events: auto;
+    touch-action: manipulation;
+  }
+
+  .camera-reset:active {
+    transform: scale(0.92);
+  }
+
   #mobile-action-icon {
     font-size: clamp(20px, 4vh, 30px);
     line-height: 1;

@@ -22,7 +22,7 @@ import {
 import { buildWorldBackdrop } from './worldBackdrop';
 import { audio } from './audio';
 import { getUnclaimedMissionRewards } from './missionSystem';
-import { addCameraRelativeJoystickInput } from './movement';
+import { addCameraRelativeMovementInput } from './movement';
 
 // --- Game State ---
 interface GameState {
@@ -359,11 +359,31 @@ camera.position.set(-2.35, 3.85, 5.15);
 const controls = new OrbitControls(camera, canvas);
 controls.enableDamping = true;
 controls.dampingFactor = isMobilePerformanceMode ? 0.06 : 0.08;
+controls.rotateSpeed = isMobilePerformanceMode ? 0.8 : 1;
+controls.touches.ONE = THREE.TOUCH.ROTATE;
+controls.touches.TWO = THREE.TOUCH.DOLLY_PAN;
 controls.maxPolarAngle = Math.PI * 0.43;
 controls.minPolarAngle = Math.PI * 0.16;
 controls.minDistance = 3.0;
 controls.maxDistance = 12.5;
 controls.target.set(-0.65, 0.75, 0.45);
+const cameraResetOffset = camera.position.clone().sub(controls.target);
+const cameraResetTarget = new THREE.Vector3();
+const cameraResetPosition = new THREE.Vector3();
+let isCameraResetting = false;
+
+function resetCameraView(): void {
+  isCameraResetting = true;
+  controls.enableDamping = false;
+}
+
+function cancelCameraReset(): void {
+  if (!isCameraResetting) return;
+  isCameraResetting = false;
+  controls.enableDamping = true;
+}
+
+canvas.addEventListener('pointerdown', cancelCameraReset);
 controls.mouseButtons = {
   LEFT: null as unknown as THREE.MOUSE,
   MIDDLE: THREE.MOUSE.DOLLY,
@@ -1815,6 +1835,10 @@ window.addEventListener('keydown', (e) => {
   }
 
   const key = e.key.toLowerCase();
+  if (key === 'r' && !e.repeat) {
+    resetCameraView();
+    return;
+  }
   keysPressed.add(key);
 
   const slotKeys: Record<string, ToolSlot> = {
@@ -2283,6 +2307,13 @@ $('btn-mobile-action').addEventListener('click', (event) => {
   event.stopPropagation();
   triggerContextAction();
 });
+$('btn-reset-camera').addEventListener('pointerdown', (event) => {
+  event.stopPropagation();
+});
+$('btn-reset-camera').addEventListener('click', (event) => {
+  event.stopPropagation();
+  resetCameraView();
+});
 
 // --- Smooth Movement & Animation State ---
 function lerpAngle(a: number, b: number, t: number): number {
@@ -2315,17 +2346,19 @@ function animate(): void {
       if (keysPressed.has('s') || keysPressed.has('arrowdown')) inputZ += 1;
       if (keysPressed.has('a') || keysPressed.has('arrowleft')) inputX -= 1;
       if (keysPressed.has('d') || keysPressed.has('arrowright')) inputX += 1;
-      if (joystickInput.x !== 0 || joystickInput.y !== 0) {
+      inputX += joystickInput.x;
+      inputZ += joystickInput.y;
+      if (inputX !== 0 || inputZ !== 0) {
         camera.getWorldDirection(cameraForward);
         cameraForward.y = 0;
-        addCameraRelativeJoystickInput(
+        addCameraRelativeMovementInput(
           joystickMovement.set(0, 0),
-          joystickInput.x,
-          joystickInput.y,
+          inputX,
+          inputZ,
           cameraForward
         );
-        inputX += joystickMovement.x;
-        inputZ += joystickMovement.y;
+        inputX = joystickMovement.x;
+        inputZ = joystickMovement.y;
       }
     }
 
@@ -2436,6 +2469,23 @@ function animate(): void {
     controls.target.z += dzCam;
     camera.position.x += dxCam;
     camera.position.z += dzCam;
+  }
+
+  if (isCameraResetting) {
+    const resetBlend = 1 - Math.exp(-6 * dt);
+    cameraResetTarget.copy(camFollowTarget);
+    cameraResetPosition.copy(cameraResetTarget).add(cameraResetOffset);
+    controls.target.lerp(cameraResetTarget, resetBlend);
+    camera.position.lerp(cameraResetPosition, resetBlend);
+    if (
+      controls.target.distanceToSquared(cameraResetTarget) < 0.0025 &&
+      camera.position.distanceToSquared(cameraResetPosition) < 0.0025
+    ) {
+      controls.target.copy(cameraResetTarget);
+      camera.position.copy(cameraResetPosition);
+      isCameraResetting = false;
+      controls.enableDamping = true;
+    }
   }
 
   // 3. Living World Animations (Clouds, Animals, Crops Breeze, Status Markers)

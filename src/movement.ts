@@ -1,9 +1,9 @@
 import { Vector2, Vector3 } from 'three';
 
-export function addCameraRelativeJoystickInput(
+export function addCameraRelativeMovementInput(
   target: Vector2,
-  joystickX: number,
-  joystickY: number,
+  horizontalInput: number,
+  verticalInput: number,
   cameraForward: Vector3
 ): void {
   const forwardLength = Math.hypot(cameraForward.x, cameraForward.z);
@@ -11,6 +11,6 @@ export function addCameraRelativeJoystickInput(
 
   const forwardX = cameraForward.x / forwardLength;
   const forwardZ = cameraForward.z / forwardLength;
-  target.x += joystickX * -forwardZ - joystickY * forwardX;
-  target.y += joystickX * forwardX - joystickY * forwardZ;
+  target.x += horizontalInput * -forwardZ - verticalInput * forwardX;
+  target.y += horizontalInput * forwardX - verticalInput * forwardZ;
 }
