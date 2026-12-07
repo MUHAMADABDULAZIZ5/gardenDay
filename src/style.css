@@ -1545,11 +1545,15 @@ button:active {
 
   .mission-card {
     top: auto;
-    bottom: calc(max(14px, env(safe-area-inset-bottom)) + 18vh);
+    bottom: calc(
+      max(14px, env(safe-area-inset-bottom)) + clamp(78px, 16vh, 112px) + 12px
+    );
     left: max(8px, env(safe-area-inset-left));
     width: min(30vw, 260px);
-    max-height: 24vh;
+    max-height: min(36dvh, 220px);
     overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
     padding: 5px 7px;
     border-radius: 8px;
   }

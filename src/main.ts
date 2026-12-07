@@ -329,9 +329,14 @@ const LANDMARKS = {
 };
 
 // --- Three.js Setup ---
+const isMobilePerformanceMode = window.matchMedia(
+  '(pointer: coarse) and (max-width: 1100px)'
+).matches;
 const canvas = document.getElementById('game-canvas') as HTMLCanvasElement;
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setPixelRatio(
+  Math.min(window.devicePixelRatio, isMobilePerformanceMode ? 1.5 : 2)
+);
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -353,7 +358,7 @@ camera.position.set(-2.35, 3.85, 5.15);
 
 const controls = new OrbitControls(camera, canvas);
 controls.enableDamping = true;
-controls.dampingFactor = 0.08;
+controls.dampingFactor = isMobilePerformanceMode ? 0.06 : 0.08;
 controls.maxPolarAngle = Math.PI * 0.43;
 controls.minPolarAngle = Math.PI * 0.16;
 controls.minDistance = 3.0;
@@ -372,7 +377,10 @@ scene.add(hemiLight);
 const sunLight = new THREE.DirectionalLight(0xfff1d2, 1.85);
 sunLight.position.set(6.5, 9.5, 5.5);
 sunLight.castShadow = true;
-sunLight.shadow.mapSize.set(2048, 2048);
+sunLight.shadow.mapSize.set(
+  isMobilePerformanceMode ? 1024 : 2048,
+  isMobilePerformanceMode ? 1024 : 2048
+);
 sunLight.shadow.camera.near = 1;
 sunLight.shadow.camera.far = 30;
 sunLight.shadow.camera.left = -8;
@@ -2326,7 +2334,9 @@ function animate(): void {
     const targetVx = inputLen > 0 ? (inputX / inputLen) * maxSpeed : 0;
     const targetVz = inputLen > 0 ? (inputZ / inputLen) * maxSpeed : 0;
 
-    const accelFactor = 1 - Math.exp(-12 * dt);
+    const accelFactor = 1 - Math.exp(
+      -(isMobilePerformanceMode ? 10 : 12) * dt
+    );
     velocity.x = THREE.MathUtils.lerp(velocity.x, targetVx, accelFactor);
     velocity.y = THREE.MathUtils.lerp(velocity.y, targetVz, accelFactor);
 
@@ -2346,7 +2356,11 @@ function animate(): void {
 
       if (inputLen > 0) {
         const targetYaw = Math.atan2(velocity.x, velocity.y);
-        currentFacingYaw = lerpAngle(currentFacingYaw, targetYaw, 1 - Math.exp(-14 * dt));
+        currentFacingYaw = lerpAngle(
+          currentFacingYaw,
+          targetYaw,
+          1 - Math.exp(-(isMobilePerformanceMode ? 11 : 14) * dt)
+        );
       }
       farmerObj.rotation.y = currentFacingYaw;
       walkPhase += speed * 4.4 * dt;
@@ -2411,7 +2425,9 @@ function animate(): void {
     const desiredTargetZ = THREE.MathUtils.clamp(farmerObj.position.z * 0.65, -1.6, 1.4);
     const prevX = camFollowTarget.x;
     const prevZ = camFollowTarget.z;
-    const camSmooth = 1 - Math.exp(-5.5 * dt);
+    const camSmooth = 1 - Math.exp(
+      -(isMobilePerformanceMode ? 4.5 : 5.5) * dt
+    );
     camFollowTarget.x = THREE.MathUtils.lerp(camFollowTarget.x, desiredTargetX, camSmooth);
     camFollowTarget.z = THREE.MathUtils.lerp(camFollowTarget.z, desiredTargetZ, camSmooth);
     const dxCam = camFollowTarget.x - prevX;
