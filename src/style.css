@@ -1876,3 +1876,9 @@ button:active {
     min-width: 54px;
   }
 }
+
+@media (pointer: coarse) and (max-width: 1100px) and (orientation: landscape) {
+  .mission-card {
+    top: auto;
+  }
+}
