@@ -22,6 +22,7 @@ import {
 import { buildWorldBackdrop } from './worldBackdrop';
 import { audio } from './audio';
 import { getUnclaimedMissionRewards } from './missionSystem';
+import { addCameraRelativeJoystickInput } from './movement';
 
 // --- Game State ---
 interface GameState {
@@ -1736,6 +1737,8 @@ function renderEncyclopedia(filter: CropType | 'all' = activeEncyFilter): void {
 // --- Input & Nearest Context Detection ---
 const keysPressed = new Set<string>();
 const joystickInput = { x: 0, y: 0 };
+const cameraForward = new THREE.Vector3();
+const joystickMovement = new THREE.Vector2();
 const tutorialSeenKey = 'kebun-pakar-3d-tutorial-seen';
 
 function openTutorial(): void {
@@ -2304,8 +2307,18 @@ function animate(): void {
       if (keysPressed.has('s') || keysPressed.has('arrowdown')) inputZ += 1;
       if (keysPressed.has('a') || keysPressed.has('arrowleft')) inputX -= 1;
       if (keysPressed.has('d') || keysPressed.has('arrowright')) inputX += 1;
-      inputX += joystickInput.x;
-      inputZ += joystickInput.y;
+      if (joystickInput.x !== 0 || joystickInput.y !== 0) {
+        camera.getWorldDirection(cameraForward);
+        cameraForward.y = 0;
+        addCameraRelativeJoystickInput(
+          joystickMovement.set(0, 0),
+          joystickInput.x,
+          joystickInput.y,
+          cameraForward
+        );
+        inputX += joystickMovement.x;
+        inputZ += joystickMovement.y;
+      }
     }
 
     const inputLen = Math.hypot(inputX, inputZ);
