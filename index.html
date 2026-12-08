@@ -116,6 +116,20 @@
         <button id="btn-reset-camera" class="camera-reset" aria-label="Atur ulang kamera" title="Atur ulang kamera">↻</button>
       </div>
 
+      <div class="emote-dock">
+        <button id="btn-toggle-emotes" class="emote-toggle" aria-expanded="false" aria-controls="emote-options" title="Emote karakter (G untuk menyapa)">😊</button>
+        <div id="emote-options" class="emote-options hidden" role="group" aria-label="Aksi emote">
+          <button class="emote-option" data-emote="wave"><span>👋</span><span>Sapa</span></button>
+          <button class="emote-option" data-emote="cheer"><span>🎉</span><span>Bersorak</span></button>
+          <button class="emote-option" data-emote="thumbs"><span>👍</span><span>Jempol</span></button>
+          <button class="emote-option" data-emote="think"><span>🤔</span><span>Berpikir</span></button>
+          <button class="emote-option" data-emote="clap"><span>👏</span><span>Tepuk</span></button>
+          <button class="emote-option" data-emote="dance"><span>💃</span><span>Joget</span></button>
+          <button class="emote-option" data-emote="bow"><span>🙇</span><span>Hormat</span></button>
+          <button class="emote-option" data-emote="stretch"><span>🙆</span><span>Santai</span></button>
+        </div>
+      </div>
+
       <!-- Toast Notifications -->
       <div id="toast-container" class="toast-container"></div>
 
@@ -384,7 +398,7 @@
             <li><strong>💙 Kotak Biru</strong><span>Jual semua hasil panen yang ada di tas sekaligus.</span></li>
           </ul>
           <h3 class="tutorial-section-title">Kontrol</h3>
-          <p class="tutorial-control-copy">PC: <strong>WASD / panah</strong> bergerak, <strong>Space</strong> melompat, <strong>E</strong> beraksi, <strong>1–8</strong> memilih alat, seret kamera untuk melihat, dan <strong>R</strong> mengatur ulang kamera. HP: gunakan joystick, tombol <strong>Aksi</strong>, dan geser layar untuk melihat.</p>
+          <p class="tutorial-control-copy">PC: <strong>WASD / panah</strong> bergerak, <strong>Space</strong> melompat, <strong>E</strong> beraksi, <strong>G</strong> menyapa (atau buka menu emoji 😊 untuk aksi lain), <strong>1–8</strong> memilih alat, seret kamera untuk melihat, dan <strong>R</strong> mengatur ulang kamera. HP: gunakan joystick, tombol <strong>Aksi</strong>, tombol emoji 😊, dan geser layar untuk melihat.</p>
           <div class="tutorial-footer">
             <span>Panel Cara Main bisa dibuka lagi dari menu.</span>
             <button id="btn-tutorial-start" class="btn-start-day">Mulai Berkebun 🌿</button>

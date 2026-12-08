@@ -22,8 +22,21 @@ import {
 import { buildWorldBackdrop } from './worldBackdrop';
 import { audio } from './audio';
 import { getUnclaimedMissionRewards } from './missionSystem';
-import { addCameraRelativeMovementInput } from './movement';
+import {
+  addCameraRelativeMovementInput,
+  type BoxCollider,
+  type CircleCollider,
+  resolveFarmerPosition,
+} from './movement';
 import { resetPlotAfterHarvest } from './plotSystem';
+import {
+  type CharacterAnimation,
+  type EmoteAction,
+  EMOTE_ANIMATION_DURATIONS,
+  getCharacterActionPose,
+  type WorkAction,
+  WORK_ANIMATION_DURATIONS,
+} from './characterAnimation';
 
 // --- Game State ---
 interface GameState {
@@ -438,6 +451,19 @@ let cowHead: THREE.Object3D | null = null;
 let cowTail: THREE.Object3D | null = null;
 let chicken1Obj: THREE.Object3D | null = null;
 let chicken2Obj: THREE.Object3D | null = null;
+let activeCharacterAnimation: CharacterAnimation | null = null;
+let emoteHidHeldItem = false;
+let workAnimationHeldItemOverride = false;
+let targetActionYaw: number | null = null;
+
+const movementColliders: BoxCollider[] = [];
+const farmerCollisionRadius = 0.21;
+const FARMER_WORLD_BOUNDS = {
+  minX: -3.65,
+  maxX: 4.32,
+  minZ: -3.4,
+  maxZ: 2.42,
+};
 
 interface FarmerRig {
   torso: THREE.Object3D | null;
@@ -480,9 +506,6 @@ function makeHeldItem(tool: ToolSlot): THREE.Group | null {
   const template = assetKey ? modelTemplates.get(assetKey) : undefined;
   if (template) {
     const model = template.clone(true);
-    model.updateMatrixWorld(true);
-    const bounds = new THREE.Box3().setFromObject(model);
-    model.position.sub(bounds.getCenter(new THREE.Vector3()));
     if (tool === 'insecticide') {
       model.traverse((child) => {
         if (!(child instanceof THREE.Mesh)) return;
@@ -498,9 +521,32 @@ function makeHeldItem(tool: ToolSlot): THREE.Group | null {
           : tint(child.material);
       });
     }
+    if (tool === 'hoe') {
+      model.rotation.x = Math.PI * 0.44;
+      model.position.set(0, 0, -0.09);
+      group.rotation.set(0.55, 0, -0.08);
+    } else if (tool === 'water') {
+      model.rotation.y = -Math.PI / 2;
+      model.scale.setScalar(0.84);
+      model.position.set(0, -0.17, 0.02);
+      group.rotation.set(0.65, 0, -0.05);
+    } else if (tool === 'shears') {
+      model.rotation.y = Math.PI;
+      model.scale.setScalar(0.72);
+      model.position.set(0, 0, 0.08);
+      group.rotation.set(0.62, 0, 0.05);
+    } else if (tool === 'fungicide' || tool === 'insecticide') {
+      model.rotation.y = -Math.PI / 2;
+      model.scale.setScalar(0.86);
+      model.position.set(0, -0.17, 0.05);
+      group.rotation.set(0.62, 0, -0.05);
+    } else {
+      model.scale.setScalar(0.76);
+      model.position.set(-0.02, -0.19, 0.02);
+      group.rotation.set(0.58, 0, -0.08);
+    }
     group.add(model);
     group.position.set(-0.105, -0.415, 0.07);
-    group.rotation.z = tool === 'hoe' ? -0.2 : tool === 'water' ? -0.12 : 0.08;
     return group;
   }
 
@@ -645,6 +691,103 @@ function loadGlb(path: string): Promise<THREE.Object3D> {
   });
 }
 
+function buildMovementColliders(environment: THREE.Object3D): void {
+  movementColliders.length = 0;
+  const colliderNames = [
+    'Env_House_Walls',
+    'Env_House_Foundation',
+    'Env_House_Porch',
+    'Env_House_Step',
+    'Env_House_FlowerBox',
+    'Env_Barn_Walls',
+    'Env_Barn_DoorTrim',
+    'Env_Well',
+    'Env_CompostBox',
+    'Env_ShippingBin',
+    'Env_Trough_Box',
+    'Env_ToolCrate',
+    'Env_Tree_01_Trunk',
+    'Env_Tree_02_Trunk',
+    'Env_Tree_03_Trunk',
+    'Env_Bush_1',
+    'Env_Bush_2',
+    'Env_Bush_3',
+    'Env_HayBale_1',
+    'Env_HayBale_2',
+    'Env_SignPostStick',
+    'Env_SignBoard',
+    'Tool_FertilizerBag',
+    'Tool_Hoe',
+    'Tool_WateringCan',
+    'Env_GardenPost_1',
+    'Env_GardenPost_2',
+    'Env_GardenPost_3',
+    'Env_GardenRail_Hi_1',
+    'Env_GardenRail_Hi_2',
+    'Env_GardenRail_Lo_1',
+    'Env_GardenRail_Lo_2',
+    ...Array.from({ length: 9 }, (_, index) => `Env_Pen_Post_${index + 1}`),
+    ...Array.from({ length: 7 }, (_, index) => `Env_Pen_Rail_Hi_${index + 1}`),
+    ...Array.from({ length: 7 }, (_, index) => `Env_Pen_Rail_Lo_${index + 1}`),
+  ];
+
+  environment.updateWorldMatrix(true, true);
+  for (const name of colliderNames) {
+    const object = environment.getObjectByName(name);
+    if (!object) continue;
+    const bounds = new THREE.Box3().setFromObject(object);
+    if (!bounds.isEmpty()) {
+      movementColliders.push({
+        minX: bounds.min.x,
+        maxX: bounds.max.x,
+        minZ: bounds.min.z,
+        maxZ: bounds.max.z,
+      });
+    }
+  }
+}
+
+function getFarmerDynamicCircles(): CircleCollider[] {
+  const circles: CircleCollider[] = [];
+  for (const plot of state.plots) {
+    if (!plot.crop) continue;
+    circles.push({
+      x: plot.x,
+      z: plot.z,
+      radius: plot.stage === 2 ? 0.16 : 0.11,
+    });
+  }
+
+  if (cowObj) {
+    circles.push(
+      { x: cowObj.position.x, z: cowObj.position.z - 0.12, radius: 0.26 },
+      { x: cowObj.position.x, z: cowObj.position.z + 0.22, radius: 0.23 }
+    );
+  }
+  if (chicken1Obj) {
+    circles.push({ x: chicken1Obj.position.x, z: chicken1Obj.position.z, radius: 0.14 });
+  }
+  if (chicken2Obj) {
+    circles.push({ x: chicken2Obj.position.x, z: chicken2Obj.position.z, radius: 0.14 });
+  }
+
+  return circles;
+}
+
+function applyFarmerCollisionResolution(): void {
+  if (!farmerObj) return;
+  const resolved = resolveFarmerPosition(
+    farmerObj.position.x,
+    farmerObj.position.z,
+    farmerCollisionRadius,
+    movementColliders,
+    getFarmerDynamicCircles(),
+    FARMER_WORLD_BOUNDS
+  );
+  farmerObj.position.x = resolved.x;
+  farmerObj.position.z = resolved.z;
+}
+
 function getPlantModelKey(plot: PlotState): string | null {
   if (!plot.crop) return null;
   if (plot.stage === 0) return 'seedling';
@@ -765,6 +908,7 @@ async function initAssets(): Promise<void> {
   if (earthBase) earthBase.visible = false;
 
   scene.add(envScene);
+  buildMovementColliders(envScene);
   cowObj = envScene.getObjectByName('Animal_Cow_01') ?? null;
   cowHead = envScene.getObjectByName('Cow_Head') ?? null;
   cowTail = envScene.getObjectByName('Cow_Tail') ?? null;
@@ -1082,6 +1226,11 @@ function updateHud(): void {
 }
 
 function selectTool(tool: ToolSlot): void {
+  if (activeCharacterAnimation?.kind === 'emote') {
+    activeCharacterAnimation = null;
+    emoteHidHeldItem = false;
+  }
+  workAnimationHeldItemOverride = false;
   state.selectedTool = tool;
   syncHeldItem(tool);
   document.querySelectorAll<HTMLButtonElement>('#hotbar .slot').forEach((btn) => {
@@ -1091,21 +1240,77 @@ function selectTool(tool: ToolSlot): void {
 }
 
 // --- Action Animation Trigger ---
-let actionAnimTimer = 0;
-let activeWorkTool: ToolSlot = state.selectedTool;
-const workArmPoses: Partial<Record<ToolSlot, number>> = {
-  hoe: -1.15,
-  seed: -0.64,
-  water: -0.78,
-  inspect: -0.5,
-  shears: -0.92,
-  fertilizer: -0.68,
-  fungicide: -0.82,
-  insecticide: -0.82,
-};
-function triggerWorkAnimation(tool: ToolSlot = state.selectedTool): void {
-  activeWorkTool = tool;
-  actionAnimTimer = 0.36;
+function faceTargetPosition(x: number, z: number): void {
+  if (!farmerObj) return;
+  const dx = x - farmerObj.position.x;
+  const dz = z - farmerObj.position.z;
+  if (dx * dx + dz * dz < 0.0025) return;
+  targetActionYaw = Math.atan2(dx, dz);
+}
+
+function closeEmoteMenu(): void {
+  $('emote-options').classList.add('hidden');
+  $('btn-toggle-emotes').setAttribute('aria-expanded', 'false');
+}
+
+function triggerWorkAnimation(action: WorkAction, tool?: ToolSlot): void {
+  if (emoteHidHeldItem) {
+    emoteHidHeldItem = false;
+    syncHeldItem(state.selectedTool);
+  }
+  if (workAnimationHeldItemOverride) {
+    workAnimationHeldItemOverride = false;
+    syncHeldItem(state.selectedTool);
+  }
+  const animatedTool = action === 'harvest' ? 'shears' : action === 'water' ? 'water' : null;
+  if (animatedTool && state.selectedTool !== animatedTool) {
+    syncHeldItem(animatedTool);
+    workAnimationHeldItemOverride = true;
+  }
+  activeCharacterAnimation = {
+    kind: 'work',
+    action,
+    tool,
+    elapsed: 0,
+    duration: WORK_ANIMATION_DURATIONS[action],
+  };
+}
+
+function triggerEmoteAnimation(action: EmoteAction): void {
+  if (isAnyModalOpen()) return;
+  if (emoteHidHeldItem) syncHeldItem(state.selectedTool);
+  workAnimationHeldItemOverride = false;
+  targetActionYaw = null;
+  activeCharacterAnimation = {
+    kind: 'emote',
+    action,
+    elapsed: 0,
+    duration: EMOTE_ANIMATION_DURATIONS[action],
+  };
+  syncHeldItem('inspect');
+  emoteHidHeldItem = true;
+  closeEmoteMenu();
+
+  if (farmerObj && (action === 'cheer' || action === 'clap' || action === 'dance')) {
+    spawnBurst(
+      farmerObj.position.x,
+      farmerObj.position.y + 1.15,
+      farmerObj.position.z,
+      action === 'cheer' ? 0xfacc15 : action === 'clap' ? 0xfde047 : 0xf472b6
+    );
+  }
+
+  const emoteMessages: Record<EmoteAction, string> = {
+    wave: 'Petani menyapa! 👋',
+    cheer: 'Petani bersorak! 🎉',
+    thumbs: 'Semangat kebun! 👍',
+    think: 'Petani sedang berpikir 🤔',
+    clap: 'Petani bertepuk tangan! 👏',
+    dance: 'Petani berjoget gembira! 💃',
+    bow: 'Petani memberi hormat! 🙇',
+    stretch: 'Petani meregangkan badan! 🙆',
+  };
+  showToast(emoteMessages[action], 'info');
 }
 
 // --- Expert System Modal ---
@@ -1321,13 +1526,13 @@ function applyTreatment(plot: PlotState, tool: TreatmentTool): void {
     showToast('Tidak ada tanaman di petak ini.', 'warn');
     return;
   }
-  triggerWorkAnimation(tool);
   if (plot.disease === 'healthy') {
     if (tool === 'fertilizer' && plot.nitrogenLevel < 90) {
       if (state.supplies.fertilizer <= 0) {
         showToast('Stok pupuk habis! Beli di Toko atau ambil di Kotak Kompos.', 'error');
         return;
       }
+      triggerWorkAnimation('treat', tool);
       state.supplies.fertilizer--;
       plot.nitrogenLevel = Math.min(100, plot.nitrogenLevel + 35);
       audio.playSfx('cure');
@@ -1344,6 +1549,8 @@ function applyTreatment(plot: PlotState, tool: TreatmentTool): void {
     showToast(`Stok ${tool} habis! Beli dulu di Toko Tani.`, 'error');
     return;
   }
+
+  triggerWorkAnimation('treat', tool);
 
   let cured = false;
   if (plot.disease === 'thrips' && tool === 'insecticide') cured = true;
@@ -1391,7 +1598,7 @@ function interactWithPlot(plot: PlotState): void {
     plot.disease === 'healthy' &&
     state.selectedTool !== 'inspect'
   ) {
-    triggerWorkAnimation(state.selectedTool);
+    triggerWorkAnimation('harvest');
     audio.playSfx('harvest');
     const meta = CROP_META[plot.crop];
     state.harvestBag[plot.crop][plot.qualityGrade]++;
@@ -1410,7 +1617,7 @@ function interactWithPlot(plot: PlotState): void {
 
   const tool = state.selectedTool;
   if (tool === 'hoe') {
-    triggerWorkAnimation(tool);
+    triggerWorkAnimation('hoe');
     audio.playSfx('hoe');
     if (!plot.tilled) {
       plot.tilled = true;
@@ -1439,7 +1646,7 @@ function interactWithPlot(plot: PlotState): void {
       showToast(`Bibit ${CROP_META[crop].name} habis! Beli di Toko Tani.`, 'error');
       return;
     }
-    triggerWorkAnimation(tool);
+    triggerWorkAnimation('plant');
     audio.playSfx('plant');
     state.seeds[crop]--;
     state.missions.plantedCount++;
@@ -1452,6 +1659,7 @@ function interactWithPlot(plot: PlotState): void {
     plot.loupeChecked = false;
     plot.soilChecked = false;
     syncPlotVisual(plot);
+    applyFarmerCollisionResolution();
     spawnBurst(plot.x, 0.2, plot.z, 0x86efac);
     showToast(`Menanam bibit ${CROP_META[crop].emoji} ${CROP_META[crop].name}! Jangan lupa siram.`, 'info');
     updateHud();
@@ -1467,7 +1675,7 @@ function interactWithPlot(plot: PlotState): void {
       showToast('Air gembor kosong! Isi ulang di Sumur.', 'error');
       return;
     }
-    triggerWorkAnimation(tool);
+    triggerWorkAnimation('water');
     audio.playSfx('water');
     state.water--;
     plot.watered = true;
@@ -1479,6 +1687,8 @@ function interactWithPlot(plot: PlotState): void {
   }
 
   if (tool === 'inspect') {
+    faceTargetPosition(plot.x, plot.z);
+    triggerWorkAnimation('inspect');
     openInspectModal(plot.id);
     return;
   }
@@ -1552,6 +1762,7 @@ function advanceDay(): void {
     syncPlotVisual(plot);
   }
 
+  applyFarmerCollisionResolution();
   updateHud();
 
   // Show Cozy Day Transition Screen (Hari X -> Hari X+1)
@@ -1898,9 +2109,18 @@ window.addEventListener('keydown', (e) => {
     return;
   }
 
+  if (e.key === 'Escape' && !$('emote-options').classList.contains('hidden')) {
+    closeEmoteMenu();
+    return;
+  }
+
   const key = e.key.toLowerCase();
   if (key === 'r' && !e.repeat) {
     resetCameraView();
+    return;
+  }
+  if (key === 'g' && !e.repeat) {
+    triggerEmoteAnimation('wave');
     return;
   }
   if (e.code === 'Space') {
@@ -1956,12 +2176,7 @@ canvas.addEventListener('click', (e) => {
   if (hits.length > 0) {
     const plotId = hits[0].object.userData.plotId as number;
     const plot = state.plots[plotId];
-    if (farmerObj) {
-      const dx = plot.x - farmerObj.position.x;
-      const dz = plot.z - farmerObj.position.z;
-      currentFacingYaw = Math.atan2(dx, dz);
-      farmerObj.rotation.y = currentFacingYaw;
-    }
+    faceTargetPosition(plot.x, plot.z);
     interactWithPlot(plot);
   }
 });
@@ -2004,8 +2219,10 @@ function triggerContextAction(): void {
   if (!ctx) return;
 
   if (ctx.kind === 'plot') {
+    faceTargetPosition(ctx.plot.x, ctx.plot.z);
     interactWithPlot(ctx.plot);
   } else if (ctx.kind === 'well') {
+    faceTargetPosition(LANDMARKS.well.x, LANDMARKS.well.z);
     triggerWorkAnimation('water');
     audio.playSfx('water');
     state.water = state.maxWater;
@@ -2013,9 +2230,10 @@ function triggerContextAction(): void {
     showToast('Air gembor terisi penuh (10/10)! 💧', 'info');
     updateHud();
   } else if (ctx.kind === 'house') {
+    faceTargetPosition(LANDMARKS.house.x, LANDMARKS.house.z);
     advanceDay();
   } else if (ctx.kind === 'shipping') {
-    triggerWorkAnimation();
+    faceTargetPosition(LANDMARKS.shipping.x, LANDMARKS.shipping.z);
     const soldVal = sellAllHarvest();
     if (soldVal === 0) {
       audio.playSfx('click');
@@ -2024,16 +2242,18 @@ function triggerContextAction(): void {
       return;
     }
 
+    triggerWorkAnimation('collect');
     audio.playSfx('coin');
     spawnBurst(LANDMARKS.shipping.x, 0.6, LANDMARKS.shipping.z, 0xfacc15);
     showToast(`Hasil panen terjual di Kotak Biru! +${soldVal} G 💰`, 'info');
   } else if (ctx.kind === 'compost') {
-    triggerWorkAnimation();
+    faceTargetPosition(LANDMARKS.compost.x, LANDMARKS.compost.z);
     if (state.compostTakenToday) {
       audio.playSfx('error');
       showToast('Kompos hari ini sudah diambil. Kembali besok!', 'warn');
       return;
     }
+    triggerWorkAnimation('collect');
     audio.playSfx('plant');
     state.compostTakenToday = true;
     state.supplies.fertilizer++;
@@ -2041,12 +2261,13 @@ function triggerContextAction(): void {
     showToast('Mengambil +1 Pupuk Organik dari Kotak Kompos! 🌱', 'info');
     updateHud();
   } else if (ctx.kind === 'livestock') {
-    triggerWorkAnimation();
+    faceTargetPosition(LANDMARKS.livestock.x, LANDMARKS.livestock.z);
     if (state.livestockFedToday) {
       audio.playSfx('animal');
       showToast('Sapi & ayam sudah dirawat hari ini!', 'info');
       return;
     }
+    triggerWorkAnimation('feed');
     audio.playSfx('animal');
     state.livestockFedToday = true;
     state.money += 30;
@@ -2175,6 +2396,28 @@ actionsToggle.addEventListener('click', () => {
   topButtons.classList.toggle('hidden', isExpanded);
   actionsToggle.setAttribute('aria-expanded', String(!isExpanded));
   actionsToggle.textContent = isExpanded ? '☰ Menu' : '× Tutup menu';
+});
+
+const emoteToggle = $('btn-toggle-emotes');
+emoteToggle.addEventListener('click', (event) => {
+  event.stopPropagation();
+  const isExpanded = emoteToggle.getAttribute('aria-expanded') === 'true';
+  $('emote-options').classList.toggle('hidden', isExpanded);
+  emoteToggle.setAttribute('aria-expanded', String(!isExpanded));
+});
+
+document.addEventListener('pointerdown', (event) => {
+  const target = event.target as HTMLElement | null;
+  if (!target?.closest('.emote-dock') && !$('emote-options').classList.contains('hidden')) {
+    closeEmoteMenu();
+  }
+});
+
+document.querySelectorAll<HTMLButtonElement>('.emote-option').forEach((button) => {
+  button.addEventListener('click', () => {
+    audio.playSfx('click');
+    triggerEmoteAnimation(button.dataset.emote as EmoteAction);
+  });
 });
 
 const bottomDock = document.querySelector<HTMLElement>('.hud-bottom');
@@ -2406,8 +2649,19 @@ const jumpDuration = 0.68;
 const jumpHeight = 0.48;
 const camFollowTarget = new THREE.Vector3(-0.65, 0.75, 0.45);
 
+function cancelActiveEmote(): void {
+  if (activeCharacterAnimation?.kind !== 'emote') return;
+  activeCharacterAnimation = null;
+  if (emoteHidHeldItem) {
+    emoteHidHeldItem = false;
+    syncHeldItem(state.selectedTool);
+  }
+}
+
 function startCharacterJump(): void {
   if (!farmerObj || isAnyModalOpen() || jumpElapsed >= 0) return;
+  if (activeCharacterAnimation?.kind === 'work') return;
+  cancelActiveEmote();
   jumpElapsed = 0;
 }
 
@@ -2428,13 +2682,39 @@ function animate(): void {
       jumpWeight = Math.sin(Math.PI * jumpProgress);
       if (jumpProgress >= 1) jumpElapsed = -1;
     }
-    farmerObj.position.y = farmerBaseY + jumpWeight * jumpHeight;
+    let actionPose = null as ReturnType<typeof getCharacterActionPose> | null;
+    if (activeCharacterAnimation) {
+      const animation = activeCharacterAnimation;
+      animation.elapsed = Math.min(animation.duration, animation.elapsed + dt);
+      actionPose = getCharacterActionPose(
+        animation,
+        animation.elapsed / animation.duration,
+        animation.elapsed
+      );
+      if (animation.elapsed >= animation.duration) {
+        const wasEmote = animation.kind === 'emote';
+        const restoreWorkItem = animation.kind === 'work' && workAnimationHeldItemOverride;
+        activeCharacterAnimation = null;
+        targetActionYaw = null;
+        if (restoreWorkItem) {
+          workAnimationHeldItemOverride = false;
+          syncHeldItem(state.selectedTool);
+        }
+        if (wasEmote && emoteHidHeldItem) {
+          emoteHidHeldItem = false;
+          syncHeldItem(state.selectedTool);
+        }
+      }
+    }
+    farmerObj.position.y =
+      farmerBaseY + jumpWeight * jumpHeight + (actionPose?.bodyY ?? 0) * (actionPose?.weight ?? 0);
 
     let inputX = 0;
     let inputZ = 0;
     const modalsClosed = !isAnyModalOpen();
+    const canMove = modalsClosed && activeCharacterAnimation?.kind !== 'work';
 
-    if (modalsClosed) {
+    if (canMove) {
       if (keysPressed.has('w') || keysPressed.has('arrowup')) inputZ -= 1;
       if (keysPressed.has('s') || keysPressed.has('arrowdown')) inputZ += 1;
       if (keysPressed.has('a') || keysPressed.has('arrowleft')) inputX -= 1;
@@ -2442,6 +2722,8 @@ function animate(): void {
       inputX += joystickInput.x;
       inputZ += joystickInput.y;
       if (inputX !== 0 || inputZ !== 0) {
+        cancelActiveEmote();
+        targetActionYaw = null;
         camera.getWorldDirection(cameraForward);
         cameraForward.y = 0;
         addCameraRelativeMovementInput(
@@ -2470,15 +2752,9 @@ function animate(): void {
     const speedNorm = Math.min(1, speed / maxSpeed);
 
     if (speed > 0.02) {
-      const nx = THREE.MathUtils.clamp(farmerObj.position.x + velocity.x * dt, -4.1, 4.1);
-      const nz = THREE.MathUtils.clamp(farmerObj.position.z + velocity.y * dt, -3.3, 3.0);
-
-      const insideHouse = nx < -1.35 && nz < -1.75;
-      const insideBarn = nx > 2.2 && nz < -1.65;
-      if (!insideHouse && !insideBarn) {
-        farmerObj.position.x = nx;
-        farmerObj.position.z = nz;
-      }
+      farmerObj.position.x += velocity.x * dt;
+      farmerObj.position.z += velocity.y * dt;
+      applyFarmerCollisionResolution();
 
       if (inputLen > 0) {
         const targetYaw = Math.atan2(velocity.x, velocity.y);
@@ -2488,14 +2764,20 @@ function animate(): void {
           1 - Math.exp(-(isMobilePerformanceMode ? 11 : 14) * dt)
         );
       }
-      farmerObj.rotation.y = currentFacingYaw;
       walkPhase += speed * 4.4 * dt;
       const nextFootStepIndex = Math.floor(walkPhase / Math.PI);
       if (nextFootStepIndex !== footStepIndex) {
         footStepIndex = nextFootStepIndex;
         if (speedNorm > 0.35) audio.playSfx('step');
       }
+    } else if (targetActionYaw !== null) {
+      currentFacingYaw = lerpAngle(
+        currentFacingYaw,
+        targetActionYaw,
+        1 - Math.exp(-18 * dt)
+      );
     }
+    farmerObj.rotation.y = currentFacingYaw;
 
     // Articulated limbs
     const legSwing = Math.sin(walkPhase) * 0.62 * speedNorm;
@@ -2503,83 +2785,84 @@ function animate(): void {
     const bounce = Math.abs(Math.sin(walkPhase)) * 0.038 * speedNorm;
 
     const jumpLegBend = jumpWeight * 0.32;
+    const actionWeight = actionPose?.weight ?? 0;
+    const actionLegLx = (actionPose?.legLX ?? 0) * actionWeight;
+    const actionLegRx = (actionPose?.legRX ?? 0) * actionWeight;
     if (rig.legL) {
       rig.legL.rotation.x = THREE.MathUtils.lerp(
         rig.legL.rotation.x,
-        legSwing + jumpLegBend,
+        legSwing + jumpLegBend + actionLegLx,
         poseSmooth
       );
     }
     if (rig.legR) {
       rig.legR.rotation.x = THREE.MathUtils.lerp(
         rig.legR.rotation.x,
-        -legSwing + jumpLegBend,
+        -legSwing + jumpLegBend + actionLegRx,
         poseSmooth
       );
     }
 
-    // Work action swing overrides right arm & torso lean
-    let workSwing = 0;
-    if (actionAnimTimer > 0) {
-      actionAnimTimer = Math.max(0, actionAnimTimer - dt);
-      const p = 1 - actionAnimTimer / 0.36;
-      workSwing = Math.sin(p * Math.PI);
+    const idleArmSway = Math.sin(t * 2.4) * 0.018 * (1 - speedNorm);
+    let targetArmLx = -armSwing - jumpWeight * 0.2 + idleArmSway;
+    let targetArmLz = 0.06 + Math.sin(walkPhase) * 0.08 * speedNorm + jumpWeight * 2.05;
+    const heldPose = heldItem ? -0.68 : armSwing - idleArmSway;
+    const heldPoseZ = heldItem ? -0.18 : -0.06 - Math.sin(t * 2.2) * 0.025;
+    let targetArmRx = heldPose;
+    let targetArmRz = heldPoseZ - jumpWeight * (heldItem ? 0.14 : 2.05);
+    const targetHeadTilt = rig.headBaseRotationZ;
+
+    if (actionPose) {
+      targetArmLx = THREE.MathUtils.lerp(targetArmLx, actionPose.armLX, actionWeight);
+      targetArmLz = THREE.MathUtils.lerp(targetArmLz, actionPose.armLZ, actionWeight);
+      targetArmRx = THREE.MathUtils.lerp(targetArmRx, actionPose.armRX, actionWeight);
+      targetArmRz = THREE.MathUtils.lerp(targetArmRz, actionPose.armRZ, actionWeight);
     }
 
-    let targetArmLx = -armSwing - jumpWeight * 0.2;
-    let targetArmLz = 0.04 + Math.sin(walkPhase) * 0.08 * speedNorm + jumpWeight * 2.6;
-    let targetHeadTilt = rig.headBaseRotationZ;
     if (rig.armL) {
       rig.armL.rotation.x = THREE.MathUtils.lerp(rig.armL.rotation.x, targetArmLx, poseSmooth);
       rig.armL.rotation.z = THREE.MathUtils.lerp(rig.armL.rotation.z, targetArmLz, poseSmooth);
     }
     if (rig.armR) {
-      const heldPose = heldItem ? -0.72 : armSwing;
-      const targetArmRx = workSwing > 0
-        ? (workArmPoses[activeWorkTool] ?? -0.9) * workSwing
-        : heldPose;
-      const heldPoseZ = heldItem ? -0.18 : -0.05 - Math.sin(t * 2.2) * 0.025;
-      const targetArmRz = heldPoseZ - jumpWeight * (heldItem ? 0.12 : 2.6);
       rig.armR.rotation.x = THREE.MathUtils.lerp(rig.armR.rotation.x, targetArmRx, poseSmooth);
-      const workTwist = activeWorkTool === 'water'
-        ? -0.3
-        : activeWorkTool === 'shears'
-          ? 0.16
-          : 0;
-      rig.armR.rotation.z = THREE.MathUtils.lerp(
-        rig.armR.rotation.z,
-        workSwing > 0 ? heldPoseZ + workTwist * workSwing : targetArmRz,
-        poseSmooth
-      );
+      rig.armR.rotation.z = THREE.MathUtils.lerp(rig.armR.rotation.z, targetArmRz, poseSmooth);
     }
     if (rig.torso) {
       const idleBreath = Math.sin(t * 2.4) * 0.008 * (1 - speedNorm);
+      const actionTorsoX = actionPose ? actionPose.torsoRX * actionWeight : 0;
+      const actionTorsoY = actionPose ? actionPose.torsoRY * actionWeight : 0;
+      const actionTorsoZ = actionPose ? actionPose.torsoRZ * actionWeight : 0;
       rig.torso.position.y = rig.torsoBaseY + bounce + idleBreath;
       rig.torso.rotation.x = THREE.MathUtils.lerp(
         rig.torso.rotation.x,
-        0.08 * speedNorm + 0.24 * workSwing - jumpWeight * 0.12,
+        0.08 * speedNorm + actionTorsoX - jumpWeight * 0.12,
         poseSmooth
       );
       rig.torso.rotation.y = THREE.MathUtils.lerp(
         rig.torso.rotation.y,
-        Math.cos(walkPhase) * 0.06 * speedNorm,
+        Math.cos(walkPhase) * 0.06 * speedNorm + actionTorsoY,
+        poseSmooth
+      );
+      rig.torso.rotation.z = THREE.MathUtils.lerp(
+        rig.torso.rotation.z,
+        actionTorsoZ,
         poseSmooth
       );
     }
     if (rig.head) {
       rig.head.rotation.y = THREE.MathUtils.lerp(
         rig.head.rotation.y,
-        Math.sin(t * 0.85) * 0.09 * (1 - speedNorm),
+        Math.sin(t * 0.85) * 0.09 * (1 - speedNorm) + (actionPose?.headRY ?? 0) * actionWeight,
         poseSmooth
       );
       rig.head.rotation.x = THREE.MathUtils.lerp(
         rig.head.rotation.x,
-        Math.sin(t * 2.4) * 0.025 + 0.1 * workSwing - jumpWeight * 0.08,
+        Math.sin(t * 2.4) * 0.025 + (actionPose?.headRX ?? 0) * actionWeight - jumpWeight * 0.08,
         poseSmooth
       );
       rig.head.rotation.z = THREE.MathUtils.lerp(
         rig.head.rotation.z,
-        targetHeadTilt,
+        targetHeadTilt + (actionPose?.headRZ ?? 0) * actionWeight,
         poseSmooth
       );
     }
