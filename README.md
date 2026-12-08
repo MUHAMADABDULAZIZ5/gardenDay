@@ -61,6 +61,7 @@ Tombol **Reset jawaban** menghapus fakta yang dipilih/dijawab, tetapi mempertaha
 
 - Dunia pertanian 3D
 - Pemilihan bibit, penyiraman, pemupukan, dan panen
+- Petak kembali menjadi tanah belum dicangkul setelah panen dan perlu digemburkan lagi sebelum ditanami
 - Diagnosa forward/backward chaining dengan Certainty Factor
 - Penyakit dan rekomendasi pengobatan
 - Toko bibit, obat, dan pasar panen

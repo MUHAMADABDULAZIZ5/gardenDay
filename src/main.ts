@@ -23,6 +23,7 @@ import { buildWorldBackdrop } from './worldBackdrop';
 import { audio } from './audio';
 import { getUnclaimedMissionRewards } from './missionSystem';
 import { addCameraRelativeMovementInput } from './movement';
+import { resetPlotAfterHarvest } from './plotSystem';
 
 // --- Game State ---
 interface GameState {
@@ -129,7 +130,7 @@ const state: GameState = {
     {
       id: 2,
       ...PLOT_COORDS[2],
-      tilled: true,
+      tilled: false,
       watered: false,
       crop: null,
       stage: 0,
@@ -573,6 +574,7 @@ function syncHeldItem(tool: ToolSlot): void {
 interface PlotVisual {
   group: THREE.Group;
   soilMeshGroup: THREE.Object3D | null;
+  untilledSoilMesh: THREE.Mesh;
   cropGroup: THREE.Group;
   markerMesh: THREE.Mesh;
   hitMesh: THREE.Mesh;
@@ -665,6 +667,11 @@ function getPlantModelKey(plot: PlotState): string | null {
 function syncPlotVisual(plot: PlotState): void {
   const vis = plotVisuals[plot.id];
   if (!vis) return;
+
+  vis.untilledSoilMesh.visible = !plot.tilled;
+  (vis.untilledSoilMesh.material as THREE.MeshStandardMaterial).color.setHex(
+    plot.watered ? 0x554331 : 0x94734f
+  );
 
   if (vis.soilMeshGroup) {
     vis.soilMeshGroup.visible = plot.tilled;
@@ -789,6 +796,26 @@ async function initAssets(): Promise<void> {
     const group = new THREE.Group();
     group.position.set(plot.x, 0, plot.z);
 
+    const untilledShape = new THREE.Shape();
+    untilledShape.moveTo(-0.3, -0.22);
+    untilledShape.lineTo(-0.27, -0.28);
+    untilledShape.quadraticCurveTo(0, -0.3, 0.29, -0.25);
+    untilledShape.lineTo(0.31, -0.18);
+    untilledShape.lineTo(0.29, 0.22);
+    untilledShape.quadraticCurveTo(0.02, 0.29, -0.28, 0.24);
+    untilledShape.quadraticCurveTo(-0.32, 0.02, -0.3, -0.22);
+    const untilledSoilMesh = new THREE.Mesh(
+      new THREE.ShapeGeometry(untilledShape),
+      new THREE.MeshStandardMaterial({
+        color: 0x94734f,
+        roughness: 0.98,
+        side: THREE.DoubleSide,
+      })
+    );
+    untilledSoilMesh.rotation.x = -Math.PI / 2;
+    untilledSoilMesh.position.y = 0.025;
+    group.add(untilledSoilMesh);
+
     const soilClone = soilTemplate.clone(true);
     soilClone.traverse((ch) => {
       if (ch instanceof THREE.Mesh && ch.material) {
@@ -818,6 +845,7 @@ async function initAssets(): Promise<void> {
     plotVisuals.push({
       group,
       soilMeshGroup: soilClone,
+      untilledSoilMesh,
       cropGroup,
       markerMesh,
       hitMesh,
@@ -1373,14 +1401,10 @@ function interactWithPlot(plot: PlotState): void {
       `Panen ${meta.emoji} ${meta.name} (Grade ${plot.qualityGrade} • ${sellPrice} G)! Jual di Kotak Biru atau Pasar Tani.`,
       'info'
     );
-    plot.crop = null;
-    plot.stage = 0;
-    plot.daysGrown = 0;
-    plot.disease = 'healthy';
-    plot.loupeChecked = false;
-    plot.soilChecked = false;
+    resetPlotAfterHarvest(plot);
     syncPlotVisual(plot);
     updateHud();
+    showToast('Petak kembali menjadi tanah rata. Cangkul lagi sebelum menanam berikutnya.', 'info');
     return;
   }
 
@@ -2142,11 +2166,6 @@ bindPanelVisibility(
   'hud-farm-alert',
   'btn-hide-farm-alert',
   'btn-show-farm-alert'
-);
-bindPanelVisibility(
-  'controls-card',
-  'btn-hide-controls',
-  'btn-show-controls'
 );
 
 const topButtons = $('top-buttons');

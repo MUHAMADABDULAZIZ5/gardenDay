@@ -311,19 +311,6 @@ body,
   align-self: flex-end;
 }
 
-.controls-card {
-  position: relative;
-  padding-right: 32px;
-}
-
-.controls-card .panel-close {
-  position: absolute;
-  top: 3px;
-  right: 3px;
-  width: 19px;
-  height: 19px;
-}
-
 .panel-restore-dock {
   position: fixed;
   top: 14px;
@@ -405,12 +392,6 @@ button:active {
   width: 19px;
   height: 19px;
   font-size: 14px;
-}
-
-.controls-card {
-  padding: 6px 11px;
-  font-size: 11px;
-  color: #5b4836;
 }
 
 .context-prompt {
@@ -1675,7 +1656,6 @@ button:active {
     font-size: 10px;
   }
 
-  .controls-card,
   .farm-status-chip {
     display: none;
   }
@@ -1883,7 +1863,6 @@ button:active {
     flex: 1 1 120px;
   }
 
-  .controls-card,
   .farm-status-chip {
     display: none;
   }
