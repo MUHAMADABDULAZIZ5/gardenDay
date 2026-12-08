@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { getNextGuidedQuestion, runExpertDiagnosis } from './expertSystem';
+import {
+  getNextGuidedQuestion,
+  getTrueReadingsForPlot,
+  runExpertDiagnosis,
+} from './expertSystem';
 
 describe('expert system', () => {
   it('detects thrips symptoms', () => {
@@ -37,5 +41,28 @@ describe('expert system', () => {
     expect(
       getNextGuidedQuestion('chili', new Set(), new Set(['G01']))
     ).not.toBeNull();
+  });
+
+  it('maps magnifier and soil readings to the matching initial facts', () => {
+    const readings = getTrueReadingsForPlot({
+      id: 8,
+      x: 0,
+      z: 0,
+      tilled: true,
+      watered: true,
+      crop: 'strawberry',
+      stage: 2,
+      daysGrown: 3,
+      disease: 'powdery_mildew',
+      nitrogenLevel: 70,
+      humidity: 86,
+      qualityGrade: 'A',
+      loupeChecked: false,
+      soilChecked: false,
+    });
+
+    expect(readings.loupeAutoSymptoms).toEqual(['G10']);
+    expect(readings.loupeAutoSymptoms).not.toContain('G08');
+    expect(readings.soilAutoSymptoms).toEqual(['G09']);
   });
 });

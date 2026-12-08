@@ -431,6 +431,7 @@ scene.add(rainPoints);
 const loader = new GLTFLoader();
 const modelTemplates = new Map<string, THREE.Object3D>();
 let farmerObj: THREE.Object3D | null = null;
+let farmerBaseY = 0.02;
 let cowObj: THREE.Object3D | null = null;
 let cowHead: THREE.Object3D | null = null;
 let cowTail: THREE.Object3D | null = null;
@@ -445,6 +446,7 @@ interface FarmerRig {
   legL: THREE.Object3D | null;
   legR: THREE.Object3D | null;
   torsoBaseY: number;
+  headBaseRotationZ: number;
 }
 
 const rig: FarmerRig = {
@@ -455,6 +457,7 @@ const rig: FarmerRig = {
   legL: null,
   legR: null,
   torsoBaseY: 0.54,
+  headBaseRotationZ: 0,
 };
 
 let heldItem: THREE.Group | null = null;
@@ -763,7 +766,7 @@ async function initAssets(): Promise<void> {
 
   // Add Farmer & bind articulated pivots
   farmerObj = farmerTemplate;
-  farmerObj.position.set(-1.15, 0.02, 1.12);
+  farmerObj.position.set(-1.15, farmerBaseY, 1.12);
   farmerObj.rotation.y = 0.35;
   scene.add(farmerObj);
 
@@ -774,6 +777,7 @@ async function initAssets(): Promise<void> {
   rig.legL = farmerObj.getObjectByName('Pivot_Leg_L') ?? null;
   rig.legR = farmerObj.getObjectByName('Pivot_Leg_R') ?? null;
   if (rig.torso) rig.torsoBaseY = rig.torso.position.y;
+  if (rig.head) rig.headBaseRotationZ = rig.head.rotation.z;
   syncHeldItem(state.selectedTool);
 
   // Create 9 Plot Visuals
@@ -1080,6 +1084,7 @@ function triggerWorkAnimation(tool: ToolSlot = state.selectedTool): void {
 let activeInspectPlotId: number | null = null;
 const checkedSymptoms = new Set<string>();
 const rejectedSymptoms = new Set<string>();
+const toolDetectedSymptoms = new Map<string, string>();
 
 function syncCheckboxesFromState(): void {
   document
@@ -1087,6 +1092,12 @@ function syncCheckboxesFromState(): void {
     .forEach((cb) => {
       const id = cb.dataset.symId!;
       cb.checked = checkedSymptoms.has(id);
+      const source = cb.parentElement?.querySelector<HTMLElement>('.fact-source');
+      if (source) {
+        const toolName = toolDetectedSymptoms.get(id);
+        source.textContent = toolName ? `Dari ${toolName}` : '';
+        source.hidden = !toolName;
+      }
     });
 }
 
@@ -1097,7 +1108,16 @@ function renderGuidedQuestion(): void {
   const qEl = $('qa-question-text');
   const actionsEl = $('qa-actions');
 
+  if (checkedSymptoms.size === 0 && rejectedSymptoms.size === 0) {
+    delete qEl.dataset.symId;
+    qEl.textContent =
+      'Amati tanaman, tandai fakta yang terlihat, atau gunakan alat ukur. Pertanyaan lanjutan muncul setelah ada fakta awal.';
+    actionsEl.classList.add('hidden');
+    return;
+  }
+
   if (!nextQ) {
+    delete qEl.dataset.symId;
     qEl.textContent =
       'Konsultasi pertanyaan selesai. Lihat hasil diagnosa dan terapkan pengobatan yang disorot!';
     actionsEl.classList.add('hidden');
@@ -1121,7 +1141,7 @@ function renderExpertResults(): void {
 
   if (checkedSymptoms.size === 0) {
     container.innerHTML =
-      '<p class="muted">Jawab pertanyaan di atas, gunakan Kaca Pembesar / Soil Tester, atau centang gejala untuk memulai inferensi.</p>';
+      '<p class="muted">Belum ada fakta untuk dianalisis. Tandai gejala yang terlihat, cek dengan alat, atau jawab pertanyaan pakar.</p>';
     return;
   }
 
@@ -1133,6 +1153,7 @@ function renderExpertResults(): void {
   }
 
   const top = results[0];
+  const symptomLabels = new Map(SYMPTOMS.map((symptom) => [symptom.id, symptom.label]));
   if (top.certaintyPercent >= 70) {
     const recBtn = document.querySelector<HTMLButtonElement>(
       `.btn-treat[data-treat="${top.recommendedTreatment}"]`
@@ -1148,8 +1169,13 @@ function renderExpertResults(): void {
     .map((r, idx) => {
       const missingNote =
         r.missingKeySymptoms.length > 0
-          ? `<br/><em>Gejala kunci belum tercentang: ${r.missingKeySymptoms.join(', ')}</em>`
+          ? `<br/><em>Fakta kunci yang belum dikonfirmasi: ${r.missingKeySymptoms
+              .map((id) => `[${id}] ${symptomLabels.get(id) ?? id}`)
+              .join('; ')}</em>`
           : '';
+      const matchedLabels = r.matchedSymptoms
+        .map((id) => `[${id}] ${symptomLabels.get(id) ?? id}`)
+        .join('; ');
       return `
         <div class="diag-card ${idx === 0 ? 'top' : ''}">
           <div class="diag-top-row">
@@ -1157,7 +1183,7 @@ function renderExpertResults(): void {
             <span class="cf-badge">CF ${r.certaintyPercent}%</span>
           </div>
           <div class="diag-meta">
-            <strong>Aturan ${r.ruleId}:</strong> Cocok gejala ${r.matchedSymptoms.join(', ')}<br/>
+            <strong>Aturan ${r.ruleId}:</strong> Fakta yang cocok: ${matchedLabels}<br/>
             <strong>Penjelasan:</strong> ${r.explanation}<br/>
             <strong>Rekomendasi:</strong> ${r.treatmentLabel}
             ${missingNote}
@@ -1171,9 +1197,11 @@ function renderExpertResults(): void {
 function refreshToolReadings(plot: PlotState): void {
   const readings: string[] = [];
   const trueReadings = getTrueReadingsForPlot(plot);
+  toolDetectedSymptoms.clear();
   if (plot.loupeChecked) {
     readings.push(trueReadings.loupeText);
     trueReadings.loupeAutoSymptoms.forEach((id) => {
+      toolDetectedSymptoms.set(id, 'Kaca Pembesar');
       checkedSymptoms.add(id);
       rejectedSymptoms.delete(id);
     });
@@ -1181,14 +1209,20 @@ function refreshToolReadings(plot: PlotState): void {
   if (plot.soilChecked) {
     readings.push(trueReadings.soilText);
     trueReadings.soilAutoSymptoms.forEach((id) => {
+      toolDetectedSymptoms.set(id, 'Soil Tester');
       checkedSymptoms.add(id);
       rejectedSymptoms.delete(id);
     });
   }
+  const detectedIds = [...toolDetectedSymptoms.keys()];
+  if (detectedIds.length > 0) {
+    readings.push(`✅ Fakta ${detectedIds.join(', ')} dicentang otomatis dari hasil alat.`);
+  }
   $('field-tool-readings').innerHTML =
     readings.length > 0
       ? readings.join('<br/>')
-      : 'Klik <b>Kaca Pembesar</b> atau <b>Soil Tester</b> untuk membaca kondisi mikroskopis & tanah.';
+      : 'Klik <b>Kaca Pembesar</b> atau <b>Soil Tester</b>. Gejala yang terdeteksi akan dicentang otomatis sebagai fakta diagnosis.';
+  syncCheckboxesFromState();
 }
 
 function openInspectModal(plotId: number): void {
@@ -1202,6 +1236,7 @@ function openInspectModal(plotId: number): void {
   activeInspectPlotId = plotId;
   checkedSymptoms.clear();
   rejectedSymptoms.clear();
+  toolDetectedSymptoms.clear();
 
   const meta = CROP_META[plot.crop];
   $('inspect-title').textContent = `🔍 Pemeriksaan ${meta.emoji} ${meta.name} (Petak ${plot.id + 1})`;
@@ -1234,7 +1269,12 @@ function openInspectModal(plotId: number): void {
     });
     const text = document.createElement('span');
     text.innerHTML = `<strong>[${sym.id}]</strong> ${sym.label}`;
-    label.append(cb, text);
+    const source = document.createElement('span');
+    source.className = 'fact-source';
+    const toolName = toolDetectedSymptoms.get(sym.id);
+    source.textContent = toolName ? `Dari ${toolName}` : '';
+    source.hidden = !toolName;
+    label.append(cb, text, source);
     listEl.appendChild(label);
   }
 
@@ -1839,6 +1879,19 @@ window.addEventListener('keydown', (e) => {
     resetCameraView();
     return;
   }
+  if (e.code === 'Space') {
+    const target = e.target;
+    if (
+      e.repeat ||
+      (target instanceof HTMLElement &&
+        target.closest('button, a, input, textarea, select, [contenteditable="true"]'))
+    ) {
+      return;
+    }
+    e.preventDefault();
+    startCharacterJump();
+    return;
+  }
   keysPressed.add(key);
 
   const slotKeys: Record<string, ToolSlot> = {
@@ -1854,7 +1907,7 @@ window.addEventListener('keydown', (e) => {
   if (slotKeys[key]) {
     selectTool(slotKeys[key]);
   }
-  if (key === 'e' || e.code === 'Space') {
+  if (key === 'e') {
     e.preventDefault();
     triggerContextAction();
   }
@@ -2182,6 +2235,9 @@ $('btn-qa-no').addEventListener('click', () => {
 $('btn-reset-qa').addEventListener('click', () => {
   checkedSymptoms.clear();
   rejectedSymptoms.clear();
+  if (activeInspectPlotId !== null) {
+    refreshToolReadings(state.plots[activeInspectPlotId]);
+  }
   syncCheckboxesFromState();
   renderGuidedQuestion();
   renderExpertResults();
@@ -2326,7 +2382,15 @@ const velocity = new THREE.Vector2(0, 0);
 let walkPhase = 0;
 let footStepIndex = 0;
 let currentFacingYaw = 0.35;
+let jumpElapsed = -1;
+const jumpDuration = 0.68;
+const jumpHeight = 0.48;
 const camFollowTarget = new THREE.Vector3(-0.65, 0.75, 0.45);
+
+function startCharacterJump(): void {
+  if (!farmerObj || isAnyModalOpen() || jumpElapsed >= 0) return;
+  jumpElapsed = 0;
+}
 
 const clock = new THREE.Clock();
 
@@ -2337,6 +2401,16 @@ function animate(): void {
 
   // 1. Smooth Farmer Movement with Inertia + Articulated Walk/Idle/Work Animation
   if (farmerObj) {
+    const poseSmooth = 1 - Math.exp(-16 * dt);
+    let jumpWeight = 0;
+    if (jumpElapsed >= 0) {
+      jumpElapsed += dt;
+      const jumpProgress = Math.min(1, jumpElapsed / jumpDuration);
+      jumpWeight = Math.sin(Math.PI * jumpProgress);
+      if (jumpProgress >= 1) jumpElapsed = -1;
+    }
+    farmerObj.position.y = farmerBaseY + jumpWeight * jumpHeight;
+
     let inputX = 0;
     let inputZ = 0;
     const modalsClosed = !isAnyModalOpen();
@@ -2409,8 +2483,21 @@ function animate(): void {
     const armSwing = Math.sin(walkPhase) * 0.52 * speedNorm;
     const bounce = Math.abs(Math.sin(walkPhase)) * 0.038 * speedNorm;
 
-    if (rig.legL) rig.legL.rotation.x = THREE.MathUtils.lerp(rig.legL.rotation.x, legSwing, 0.28);
-    if (rig.legR) rig.legR.rotation.x = THREE.MathUtils.lerp(rig.legR.rotation.x, -legSwing, 0.28);
+    const jumpLegBend = jumpWeight * 0.32;
+    if (rig.legL) {
+      rig.legL.rotation.x = THREE.MathUtils.lerp(
+        rig.legL.rotation.x,
+        legSwing + jumpLegBend,
+        poseSmooth
+      );
+    }
+    if (rig.legR) {
+      rig.legR.rotation.x = THREE.MathUtils.lerp(
+        rig.legR.rotation.x,
+        -legSwing + jumpLegBend,
+        poseSmooth
+      );
+    }
 
     // Work action swing overrides right arm & torso lean
     let workSwing = 0;
@@ -2420,37 +2507,62 @@ function animate(): void {
       workSwing = Math.sin(p * Math.PI);
     }
 
+    let targetArmLx = -armSwing - jumpWeight * 0.2;
+    let targetArmLz = 0.04 + Math.sin(walkPhase) * 0.08 * speedNorm + jumpWeight * 2.6;
+    let targetHeadTilt = rig.headBaseRotationZ;
     if (rig.armL) {
-      rig.armL.rotation.x = THREE.MathUtils.lerp(rig.armL.rotation.x, -armSwing, 0.28);
-      rig.armL.rotation.z = 0.05 + Math.sin(t * 2.2) * 0.025;
+      rig.armL.rotation.x = THREE.MathUtils.lerp(rig.armL.rotation.x, targetArmLx, poseSmooth);
+      rig.armL.rotation.z = THREE.MathUtils.lerp(rig.armL.rotation.z, targetArmLz, poseSmooth);
     }
     if (rig.armR) {
       const heldPose = heldItem ? -0.72 : armSwing;
       const targetArmRx = workSwing > 0
         ? (workArmPoses[activeWorkTool] ?? -0.9) * workSwing
         : heldPose;
-      rig.armR.rotation.x = THREE.MathUtils.lerp(rig.armR.rotation.x, targetArmRx, 0.35);
+      const heldPoseZ = heldItem ? -0.18 : -0.05 - Math.sin(t * 2.2) * 0.025;
+      const targetArmRz = heldPoseZ - jumpWeight * (heldItem ? 0.12 : 2.6);
+      rig.armR.rotation.x = THREE.MathUtils.lerp(rig.armR.rotation.x, targetArmRx, poseSmooth);
       const workTwist = activeWorkTool === 'water'
         ? -0.3
         : activeWorkTool === 'shears'
           ? 0.16
           : 0;
-      const heldPoseZ = heldItem ? -0.18 : -0.05 - Math.sin(t * 2.2) * 0.025;
       rig.armR.rotation.z = THREE.MathUtils.lerp(
         rig.armR.rotation.z,
-        workSwing > 0 ? heldPoseZ + workTwist * workSwing : heldPoseZ,
-        0.25
+        workSwing > 0 ? heldPoseZ + workTwist * workSwing : targetArmRz,
+        poseSmooth
       );
     }
     if (rig.torso) {
       const idleBreath = Math.sin(t * 2.4) * 0.008 * (1 - speedNorm);
       rig.torso.position.y = rig.torsoBaseY + bounce + idleBreath;
-      rig.torso.rotation.x = 0.08 * speedNorm + 0.24 * workSwing;
-      rig.torso.rotation.y = Math.cos(walkPhase) * 0.06 * speedNorm;
+      rig.torso.rotation.x = THREE.MathUtils.lerp(
+        rig.torso.rotation.x,
+        0.08 * speedNorm + 0.24 * workSwing - jumpWeight * 0.12,
+        poseSmooth
+      );
+      rig.torso.rotation.y = THREE.MathUtils.lerp(
+        rig.torso.rotation.y,
+        Math.cos(walkPhase) * 0.06 * speedNorm,
+        poseSmooth
+      );
     }
     if (rig.head) {
-      rig.head.rotation.y = Math.sin(t * 0.85) * 0.09 * (1 - speedNorm);
-      rig.head.rotation.x = Math.sin(t * 2.4) * 0.025 + 0.1 * workSwing;
+      rig.head.rotation.y = THREE.MathUtils.lerp(
+        rig.head.rotation.y,
+        Math.sin(t * 0.85) * 0.09 * (1 - speedNorm),
+        poseSmooth
+      );
+      rig.head.rotation.x = THREE.MathUtils.lerp(
+        rig.head.rotation.x,
+        Math.sin(t * 2.4) * 0.025 + 0.1 * workSwing - jumpWeight * 0.08,
+        poseSmooth
+      );
+      rig.head.rotation.z = THREE.MathUtils.lerp(
+        rig.head.rotation.z,
+        targetHeadTilt,
+        poseSmooth
+      );
     }
 
     // 2. Smooth Follow Camera (tracks farmer smoothly while keeping user's OrbitControls angle)

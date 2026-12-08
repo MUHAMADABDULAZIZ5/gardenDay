@@ -36,13 +36,26 @@ Tidak diperlukan `vercel.json` khusus untuk aplikasi satu halaman ini.
 ## Kontrol
 
 - `WASD` atau tombol panah: Gerakkan petani
-- `E` atau `Space`: Aksi konteks
+- `E`: Aksi konteks
+- `Space`: Lompat
 - Klik petak: Berinteraksi dengan petak
 - `1-8`: Pilih alat
 - Klik kanan + seret: Putar kamera
-- Layar sentuh: gunakan joystick, tombol Aksi, dan seret area kosong untuk memutar kamera
+- `R`: Reset kamera
+- Layar sentuh: gunakan joystick, tombol Aksi untuk interaksi kebun, geser layar untuk memutar kamera, dan tombol `↻` untuk reset kamera.
 
 Panduan bermain muncul otomatis saat pertama kali bermain dan dapat dibuka kembali dari menu. Tombol suara ON/OFF dan pengaturan volume musik latar serta efek suara tersedia di menu Pengaturan; preferensi audio disimpan di perangkat.
+
+## Alur pemeriksaan dan diagnosis
+
+1. Pilih alat **Periksa**, lalu klik tanaman yang ingin diperiksa.
+2. Amati deskripsi tanaman dan centang hanya gejala visual yang benar-benar terlihat.
+3. Klik **Kaca Pembesar** atau **Soil Tester** untuk membaca bukti alat. Gejala yang terdeteksi akan dicentang otomatis dan ditandai sumbernya, misalnya `G10` dari Kaca Pembesar.
+4. Jawab pertanyaan pakar: **Ya** mengonfirmasi fakta, sedangkan **Tidak** menolak fakta tersebut.
+5. Baca diagnosis, fakta yang cocok, fakta kunci yang belum dikonfirmasi, nilai CF (tingkat keyakinan), dan rekomendasi obat.
+6. Pilih pengobatan yang direkomendasikan. Tombol obat yang disarankan disorot jika tingkat keyakinan diagnosis memadai.
+
+Tombol **Reset jawaban** menghapus fakta yang dipilih/dijawab, tetapi mempertahankan fakta yang sudah dibaca alat.
 
 ## Fitur
 
@@ -55,6 +68,8 @@ Panduan bermain muncul otomatis saat pertama kali bermain dan dapat dibuka kemba
 - Misi utama memberi total 275 G; setiap misi harian memberi 15–20 G
 - Penyimpanan progres otomatis melalui `localStorage`
 - Panduan interaktif, petunjuk kondisi petak, dan kontrol ramah layar sentuh
+- Lompat karakter dengan `Space`
+- Pemeriksaan tanaman dengan checklist fakta, alat ukur, tanya-jawab pakar, dan rekomendasi pengobatan
 - Model alat GLB hasil ekspor Blender di `public/models/held_*.glb`
 
 ## Audio
